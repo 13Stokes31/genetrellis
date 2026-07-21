@@ -19,6 +19,6 @@
   biology teacher would expect. Not the author's subject, unlike the other
   packages.
 - [ ] Confirm the name `genetrellis` is free in the Typst package index.
-- [ ] Create the GitHub repository `13Stokes31/genetrellis`, push.
+- [x] Create the GitHub repository `13Stokes31/genetrellis`, push. (2026-07-21)
 - [ ] Manual pass on `TESTING.md`.
 - [ ] Submit a PR to `typst/packages` (`packages/preview/genetrellis/0.1.0/`).
