@@ -1,0 +1,12 @@
+[package]
+name = "genetrellis"
+version = "0.1.0"
+entrypoint = "lib.typ"
+authors = ["Jesús Manuel González Meneses"]
+license = "MIT"
+description = "Punnett squares for classic Mendelian genetics crosses: monohybrid and dihybrid, with computed genotype/phenotype ratios."
+repository = "https://github.com/13Stokes31/genetrellis"
+keywords = ["genetics", "punnett-square", "biology", "education"]
+categories = ["visualization"]
+compiler = "0.14.0"
+exclude = ["tests", "gallery", "ROADMAP.md", "TESTING.md", ".gitignore"]
