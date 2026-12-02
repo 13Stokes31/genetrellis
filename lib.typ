@@ -6,6 +6,9 @@
 //  same-letter characters whose case marks dominance: "Aa" (one locus, one
 //  trait) or "AaBb" (two loci, two independently assorting traits).
 //
+//  Internally a genotype is an array of loci, each locus an (allele, allele)
+//  pair with the dominant allele first.
+//
 //  No CeTZ dependency — the square is a plain Typst table().
 //  Public API in English; rendered text localizable via `lang` ("en" default,
 //  "es").
@@ -17,19 +20,44 @@
 )
 
 #let _is-upper(c) = c == upper(c) and c != lower(c)
+#let _is-letter(c) = upper(c) != lower(c)
 
-#let _split-loci(genotype) = {
-  let n = int(genotype.len() / 2)
-  range(n).map(i => (genotype.at(2 * i), genotype.at(2 * i + 1)))
+// Dominant allele first.
+#let _order-locus(a, b) = if _is-upper(b) and not _is-upper(a) { (b, a) } else { (a, b) }
+
+// Validates a genotype string and splits it into loci.
+#let _split-loci(genotype, name) = {
+  assert(type(genotype) == str, message: name + " must be a string like \"Aa\" or \"AaBb\"")
+  let cs = genotype.clusters()
+  assert(
+    cs.len() > 0 and calc.even(cs.len()),
+    message: name + " \"" + genotype + "\" must have two alleles per locus (\"Aa\", \"AaBb\")",
+  )
+  let loci = range(int(cs.len() / 2)).map(i => {
+    let (a, b) = (cs.at(2 * i), cs.at(2 * i + 1))
+    assert(
+      _is-letter(a) and _is-letter(b) and upper(a) == upper(b),
+      message: name + " \"" + genotype + "\": \"" + a + b + "\" is not a locus; "
+        + "both alleles must be the same letter (\"AA\", \"Aa\" or \"aa\")",
+    )
+    _order-locus(a, b)
+  })
+  let letters = loci.map(l => upper(l.first()))
+  assert(
+    letters.dedup().len() == letters.len(),
+    message: name + " \"" + genotype + "\" repeats a locus letter",
+  )
+  loci
 }
 
-#let _gametes(genotype) = {
-  let combos = ("",)
-  for locus in _split-loci(genotype) {
+// Every gamete as an array of alleles, one per locus.
+#let _gametes(loci) = {
+  let combos = ((),)
+  for locus in loci {
     let next = ()
     for c in combos {
       for a in locus {
-        next.push(c + a)
+        next.push(c + (a,))
       }
     }
     combos = next
@@ -37,17 +65,13 @@
   combos
 }
 
-#let _combine-locus(a, b) = {
-  if _is-upper(a) and not _is-upper(b) { a + b }
-  else if _is-upper(b) and not _is-upper(a) { b + a }
-  else { a + b }
-}
+#let _combine(g1, g2) = g1.zip(g2).map(((a, b)) => _order-locus(a, b))
 
-#let _combine(g1, g2) = {
-  range(g1.len()).map(i => _combine-locus(g1.at(i), g2.at(i))).join("")
-}
+#let _geno-str(loci) = loci.map(l => l.join()).join()
 
-// Array of (item, count), in first-seen order.
+#let _pheno-key(loci) = loci.map(l => _is-upper(l.first()))
+
+// (keys, counts) in first-seen order, counts reduced to lowest terms.
 #let _tally(items) = {
   let keys = ()
   let counts = ()
@@ -60,22 +84,69 @@
       counts.at(idx) = counts.at(idx) + 1
     }
   }
-  (keys: keys, counts: counts)
+  let d = counts.fold(0, calc.gcd)
+  (keys: keys, counts: counts.map(c => calc.quo(c, d)))
 }
 
-#let _pheno-label(genotype, n-loci, labels) = {
-  range(n-loci).map(i => {
-    let a = genotype.at(2 * i)
-    let b = genotype.at(2 * i + 1)
-    let letter = upper(a)
-    let dominant = _is-upper(a) or _is-upper(b)
-    let entry = labels.at(letter, default: none)
+// Unlabeled loci use genotype shorthand ("A_" dominant, "aa" recessive). With
+// no labels at all the shorthand is written together ("A_B_"); as soon as one
+// locus has a text label the parts are separated by " / ".
+#let _pheno-label(loci, labels) = {
+  let parts = loci.map(((a, b)) => {
+    let entry = labels.at(upper(a), default: none)
     if entry != none {
-      if dominant { entry.dominant } else { entry.recessive }
+      if _is-upper(a) { entry.dominant } else { entry.recessive }
     } else {
-      if dominant { letter + "_" } else { lower(letter) + lower(letter) }
+      if _is-upper(a) { a + "_" } else { a + b }
     }
-  }).join(" / ")
+  })
+  let any-label = loci.any(l => upper(l.first()) in labels)
+  parts.join(if any-label { " / " } else { "" })
+}
+
+// The whole computation, without any drawing: gametes of each parent, the
+// grid of offspring genotypes, and the reduced genotype/phenotype tallies.
+#let _cross(parent1, parent2, labels) = {
+  let l1 = _split-loci(parent1, "parent1")
+  let l2 = _split-loci(parent2, "parent2")
+  let letters = l1.map(l => upper(l.first()))
+  assert(
+    letters == l2.map(l => upper(l.first())),
+    message: "parent1 \"" + parent1 + "\" and parent2 \"" + parent2
+      + "\" must list the same loci in the same order",
+  )
+  for (key, entry) in labels {
+    assert(
+      key in letters,
+      message: "labels: \"" + key + "\" is not a locus of this cross; "
+        + "use the uppercase letter (" + letters.join(", ") + ")",
+    )
+    assert(
+      type(entry) == dictionary and "dominant" in entry and "recessive" in entry,
+      message: "labels: \"" + key + "\" needs both `dominant` and `recessive`",
+    )
+  }
+  let g1 = _gametes(l1)
+  let g2 = _gametes(l2)
+  let grid = g1.map(a => g2.map(b => _combine(a, b)))
+  let flat = grid.join()
+  let patterns = flat.map(_pheno-key)
+  let pheno = _tally(patterns)
+  let representatives = pheno.keys.map(key => flat.at(patterns.position(p => p == key)))
+  let captions = representatives.map(gt => _pheno-label(gt, labels))
+  let display = captions.zip(representatives).map(((caption, gt)) => {
+    if captions.filter(c => c == caption).len() > 1 {
+      caption + " (" + _pheno-label(gt, (:)) + ")"
+    } else { caption }
+  })
+  (
+    g1: g1,
+    g2: g2,
+    grid: grid,
+    geno: _tally(flat.map(_geno-str)),
+    pheno: (keys: display, counts: pheno.counts),
+    pheno-keys: pheno.keys,
+  )
 }
 
 #let _color-for(k) = {
@@ -90,43 +161,45 @@
   highlight: true,
   lang: "en",
 ) = {
+  assert(
+    lang in _i18n,
+    message: "lang \"" + lang + "\" is not supported; use one of: " + _i18n.keys().join(", "),
+  )
   let t = _i18n.at(lang)
-  let n-loci = int(parent1.len() / 2)
-  let g1 = _gametes(parent1)
-  let g2 = _gametes(parent2)
-  let grid = g1.map(a => g2.map(b => _combine(a, b)))
-  let flat = grid.flatten()
+  let (g1, g2, grid, geno, pheno, pheno-keys) = _cross(parent1, parent2, labels)
+  let pheno-color(gt) = {
+    let key = _pheno-key(gt)
+    _color-for(pheno-keys.position(k => k == key))
+  }
 
-  let geno = _tally(flat)
-  let pheno = _tally(flat.map(gt => _pheno-label(gt, n-loci, labels)))
-  let pheno-color(p) = _color-for(pheno.keys.position(k => k == p))
-
-  let ncols = g2.len() + 1
   let cells = ([],)
-  for b in g2 { cells.push(strong[#b]) }
+  for b in g2 { cells.push(strong(b.join())) }
   for (i, a) in g1.enumerate() {
-    cells.push(strong[#a])
-    for j in range(g2.len()) {
-      let gt = grid.at(i).at(j)
-      let fill = if highlight { pheno-color(_pheno-label(gt, n-loci, labels)).transparentize(80%) } else { none }
-      cells.push(table.cell(fill: fill)[#gt])
+    cells.push(strong(a.join()))
+    for gt in grid.at(i) {
+      let fill = if highlight { pheno-color(gt).transparentize(80%) } else { none }
+      cells.push(table.cell(fill: fill, _geno-str(gt)))
     }
   }
 
   let square = table(
-    columns: ncols,
+    columns: g2.len() + 1,
     align: center + horizon,
     stroke: 0.5pt + luma(60%),
     ..cells,
   )
 
+  // A single category has no ratio to show: just its name.
   let fmt-ratio(tally) = {
-    range(tally.keys.len()).map(i => [#tally.counts.at(i) #tally.keys.at(i)]).join([ : ])
+    if tally.keys.len() == 1 { return tally.keys.first() }
+    tally.keys.zip(tally.counts).map(((k, n)) => [#n #k]).join([ : ])
   }
 
-  square
-  v(0.3cm)
-  [*#t.genotypes* #fmt-ratio(geno)]
-  linebreak()
-  [*#t.phenotypes* #fmt-ratio(pheno)]
+  block(breakable: false, {
+    square
+    v(0.3cm)
+    [*#t.genotypes* #fmt-ratio(geno)]
+    linebreak()
+    [*#t.phenotypes* #fmt-ratio(pheno)]
+  })
 }

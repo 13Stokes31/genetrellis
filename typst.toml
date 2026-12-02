@@ -8,5 +8,6 @@ description = "Punnett squares for classic Mendelian genetics crosses: monohybri
 repository = "https://github.com/13Stokes31/genetrellis"
 keywords = ["genetics", "punnett-square", "biology", "education"]
 categories = ["visualization"]
+disciplines = ["biology", "education"]
 compiler = "0.14.0"
 exclude = ["tests", "gallery", "ROADMAP.md", "TESTING.md", ".gitignore"]
